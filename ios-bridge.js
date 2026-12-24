@@ -1,7 +1,7 @@
 // Веб/iOS-мост Подсказчика (замена android-bridge.js для Safari и PWA на iPhone).
 // Хранит настройки (включая класс ученика) локально на самом телефоне, общается напрямую
 // с routerai / DeepSeek, поддерживает голосовой ввод на iOS и рендерит PDF в JPEG через PDF.js.
-import { parse, chatRequest, replyText, hasFiles, unsupported, PROVIDERS, providerName } from './core.js?v=5';
+import { parse, chatRequest, replyText, hasFiles, unsupported, PROVIDERS, providerName } from './core.js?v=7';
 
 const STORAGE_KEY = 'podskazchik_cfg_v1';
 
@@ -548,30 +548,14 @@ function startMediaRecorderVoice(cfg, h) {
   };
 }
 
-// Тихий сброс аудиоканала iOS ПОСЛЕ завершения диктовки (в фоне, чтобы не тратить жест следующего клика).
-function releaseIosAudioAfterSpeech() {
-  if (!isIOS || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return;
-  setTimeout(() => {
-    navigator.mediaDevices.getUserMedia({ audio: true })
-      .then(stream => {
-        setTimeout(() => {
-          stream.getTracks().forEach(t => t.stop());
-        }, 120);
-      })
-      .catch(() => {});
-  }, 200);
-}
-
 function startWebSpeechVoice(R, cfg, h) {
-  // Строго синхронный запуск в основном окне window (внутри iframe WebKit блокирует SpeechRecognition).
   const r = new R();
   r.lang = 'ru-RU';
   r.continuous = false;
-  r.interimResults = true;
+  r.interimResults = false;
   r.maxAlternatives = 1;
 
   let finalTranscript = '';
-  let latestInterim = '';
   let finished = false;
   let stopTimer = null;
 
@@ -582,26 +566,20 @@ function startWebSpeechVoice(R, cfg, h) {
     r.onresult = null;
     r.onerror = null;
     r.onend = null;
-    releaseIosAudioAfterSpeech();
     cb();
   };
 
   r.onresult = e => {
-    let interim = '';
     for (let i = e.resultIndex; i < e.results.length; i++) {
       const part = e.results[i][0].transcript;
-      if (e.results[i].isFinal) finalTranscript += (finalTranscript ? ' ' : '') + part.trim();
-      else interim += part;
+      if (part) finalTranscript += (finalTranscript ? ' ' : '') + part.trim();
     }
-    latestInterim = interim.trim();
-    const combined = [finalTranscript, latestInterim].filter(Boolean).join(' ').trim();
-    if (combined) h.onInterim(combined);
   };
 
   r.onerror = e => {
     const code = (e && e.error) || '';
     finish(() => {
-      const text = [finalTranscript, latestInterim].filter(Boolean).join(' ').trim();
+      const text = finalTranscript.trim();
       if (text) {
         h.onFinal(text);
         return;
@@ -610,8 +588,12 @@ function startWebSpeechVoice(R, cfg, h) {
         h.onEnd();
         return;
       }
-      if (code === 'not-allowed' || code === 'service-not-allowed') {
-        h.onError('Доступ к микрофону отклонён (' + code + '). Проверь разрешение микрофона в Safari.', false);
+      if (code === 'service-not-allowed') {
+        h.onError('Сервис диктовки Safari временно заблокирован iOS. Нажми на поле текста и используй микрофон 🎤 справа внизу на самой клавиатуре iPhone (либо подключи ключ routerai в ⚙).', true);
+        return;
+      }
+      if (code === 'not-allowed') {
+        h.onError('Доступ к микрофону запрещён в настройках Safari.', false);
         return;
       }
       if (code === 'no-speech') {
@@ -624,7 +606,7 @@ function startWebSpeechVoice(R, cfg, h) {
 
   r.onend = () => {
     finish(() => {
-      const text = [finalTranscript, latestInterim].filter(Boolean).join(' ').trim();
+      const text = finalTranscript.trim();
       if (text) h.onFinal(text);
       else h.onEnd();
     });
@@ -632,7 +614,7 @@ function startWebSpeechVoice(R, cfg, h) {
 
   try {
     r.start();
-    h.onStart('🎤 Говори… (можно просто замолчать в конце или нажать ■)');
+    h.onStart('🎤 Говори…');
   } catch (err) {
     finish(() => h.onError('Не удалось запустить микрофон. Попробуй ещё раз.', false));
   }
@@ -642,7 +624,7 @@ function startWebSpeechVoice(R, cfg, h) {
     try { r.stop(); } catch (e) { finish(() => h.onEnd()); return; }
     stopTimer = setTimeout(() => {
       if (!finished) {
-        const t = [finalTranscript, latestInterim].filter(Boolean).join(' ').trim();
+        const t = finalTranscript.trim();
         finish(() => (t ? h.onFinal(t) : h.onEnd()));
       }
     }, 1200);
@@ -653,6 +635,8 @@ window.podskazchikVoice = {
   available() {
     const cfg = loadConfig();
     if (canUseRouterAiStt(cfg)) return true;
+    // На iPhone при использовании DeepSeek скрываем веб-кнопку диктовки (диктовка идёт через клавиатуру iOS).
+    if (isIOS) return false;
     return Boolean(window.SpeechRecognition || window.webkitSpeechRecognition);
   },
   start(handlers) {
