@@ -548,17 +548,56 @@ function startMediaRecorderVoice(cfg, h) {
   };
 }
 
+let lastSpeechRec = null;
+
+function destroySpeechRec(rec) {
+  if (!rec) return;
+  rec.onresult = null;
+  rec.onerror = null;
+  rec.onend = null;
+  try { rec.abort(); } catch (e) {}
+}
+
+function resetIosAudioLock() {
+  if (!isIOS || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return;
+  navigator.mediaDevices.getUserMedia({ audio: true })
+    .then(s => s.getTracks().forEach(t => t.stop()))
+    .catch(() => {});
+}
+
 function startWebSpeechVoice(R, cfg, h) {
+  if (lastSpeechRec) {
+    destroySpeechRec(lastSpeechRec);
+    lastSpeechRec = null;
+  }
+
   const r = new R();
+  lastSpeechRec = r;
   r.lang = 'ru-RU';
+  r.continuous = false;
   r.interimResults = true;
   r.maxAlternatives = 1;
 
   let finalTranscript = '';
   let latestInterim = '';
+  let gotAnyResult = false;
   let finished = false;
+  let stopTimer = null;
+
+  const finish = cb => {
+    if (finished) return;
+    finished = true;
+    if (stopTimer) { clearTimeout(stopTimer); stopTimer = null; }
+    // На iOS Safari обязательно вызываем abort() и снимаем ссылки, иначе WebKit не отпускает AVAudioSession на 2-й запуск.
+    setTimeout(() => {
+      destroySpeechRec(r);
+      if (lastSpeechRec === r) lastSpeechRec = null;
+    }, 50);
+    cb();
+  };
 
   r.onresult = e => {
+    gotAnyResult = true;
     let interim = '';
     for (let i = e.resultIndex; i < e.results.length; i++) {
       const part = e.results[i][0].transcript;
@@ -571,54 +610,76 @@ function startWebSpeechVoice(R, cfg, h) {
   };
 
   r.onerror = e => {
-    if (finished) return;
-    finished = true;
     const code = (e && e.error) || '';
-    if (code === 'aborted') {
-      const text = [finalTranscript, latestInterim].filter(Boolean).join(' ').trim();
-      if (text) h.onFinal(text);
-      else h.onEnd();
-      return;
-    }
-    if (code === 'service-not-allowed') {
-      webSpeechBlocked = true;
-      if (window.podskazchikRefresh) window.podskazchikRefresh();
-      h.onError('На экране «Домой» iOS отключает веб-микрофон. Нажми значок 🎤 справа внизу на самой клавиатуре iPhone (или используй routerai).', true);
-      return;
-    }
-    if (code === 'not-allowed') {
-      h.onError('Доступ к микрофону запрещён. Разреши микрофон в настройках iPhone или нажми 🎤 на клавиатуре.', true);
-      return;
-    }
-    if (code === 'no-speech') {
-      h.onError('Речь не услышана. Попробуй ещё раз.', false);
-      return;
-    }
-    if (code === 'network') {
-      h.onError('Сервис распознавания речи недоступен по сети. Нажми значок 🎤 справа внизу на клавиатуре iPhone.', true);
-      return;
-    }
-    h.onError('Не получилось распознать речь. Попробуй значок 🎤 справа внизу на клавиатуре iPhone.', true);
+    finish(() => {
+      if (code === 'aborted') {
+        const text = [finalTranscript, latestInterim].filter(Boolean).join(' ').trim();
+        if (text) h.onFinal(text);
+        else h.onEnd();
+        return;
+      }
+      if (code === 'service-not-allowed') {
+        webSpeechBlocked = true;
+        if (window.podskazchikRefresh) window.podskazchikRefresh();
+        h.onError('Веб-микрофон отключён системой iOS. Нажми значок 🎤 справа внизу на самой клавиатуре iPhone (или используй routerai).', true);
+        return;
+      }
+      if (code === 'not-allowed') {
+        h.onError('Доступ к микрофону запрещён. Разреши микрофон в настройках iPhone или нажми 🎤 на клавиатуре.', true);
+        return;
+      }
+      if (code === 'no-speech') {
+        resetIosAudioLock();
+        h.onError('Речь не услышана. Попробуй ещё раз (или нажми 🎤 справа внизу на клавиатуре iPhone).', false);
+        return;
+      }
+      if (code === 'network') {
+        h.onError('Сервис распознавания речи недоступен по сети. Нажми значок 🎤 справа внизу на клавиатуре iPhone.', true);
+        return;
+      }
+      resetIosAudioLock();
+      h.onError('Не получилось распознать речь. Попробуй значок 🎤 справа внизу на клавиатуре iPhone.', true);
+    });
   };
 
   r.onend = () => {
-    if (finished) return;
-    finished = true;
-    const text = [finalTranscript, latestInterim].filter(Boolean).join(' ').trim();
-    if (text) h.onFinal(text);
-    else h.onEnd();
+    finish(() => {
+      const text = [finalTranscript, latestInterim].filter(Boolean).join(' ').trim();
+      if (text) {
+        h.onFinal(text);
+      } else {
+        if (!gotAnyResult) resetIosAudioLock();
+        h.onEnd();
+      }
+    });
   };
 
   try {
     r.start();
     h.onStart('🎤 Говори… Нажми ⏹, когда закончишь.');
   } catch (err) {
-    finished = true;
-    h.onError('Не удалось запустить микрофон. Нажми значок 🎤 на клавиатуре iPhone.', true);
+    finish(() => {
+      resetIosAudioLock();
+      h.onError('Не удалось запустить микрофон. Нажми значок 🎤 на клавиатуре iPhone.', true);
+    });
   }
 
   return () => {
-    try { r.stop(); } catch (e) { h.onEnd(); }
+    if (finished) return;
+    const textNow = [finalTranscript, latestInterim].filter(Boolean).join(' ').trim();
+    if (isIOS && textNow) {
+      // На iOS текст уже собран через interimResults — сразу фиксируем и жёстко освобождаем микрофон через abort().
+      finish(() => h.onFinal(textNow));
+      return;
+    }
+    try { r.stop(); } catch (e) { finish(() => h.onEnd()); return; }
+    stopTimer = setTimeout(() => {
+      if (!finished) {
+        const t = [finalTranscript, latestInterim].filter(Boolean).join(' ').trim();
+        if (!t) resetIosAudioLock();
+        finish(() => (t ? h.onFinal(t) : h.onError('Safari подвис на микрофоне — я сбросил его, попробуй ещё раз или жми 🎤 на клавиатуре iPhone.', false)));
+      }
+    }, 1500);
   };
 }
 
@@ -637,10 +698,10 @@ window.podskazchikVoice = {
       setTimeout(() => handlers.onEnd(), 0);
       return null;
     }
-    // Если подключён routerai — на iOS (и особенно в PWA на экране «Домой») MediaRecorder + Whisper/Transcribe
-    // работает надёжно без ограничения Apple на Web Speech API.
+    // Если подключён routerai — на iOS сразу используем MediaRecorder + Whisper/Transcribe:
+    // он не страдает от бага залипания микрофона Safari на 2-й и последующих попытках.
     const R = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (canUseRouterAiStt(cfg) && (isStandalone() || webSpeechBlocked || !R)) {
+    if (canUseRouterAiStt(cfg) && (isIOS || webSpeechBlocked || !R)) {
       return startMediaRecorderVoice(cfg, handlers);
     }
     if (R && !webSpeechBlocked) {

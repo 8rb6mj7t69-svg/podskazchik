@@ -53,25 +53,39 @@ select{min-height:40px;border:1px solid var(--border);border-radius:8px;backgrou
 .chips[hidden]{display:none}
 .chip{flex:none;min-height:40px;border:1px solid var(--accent);color:var(--accent);background:var(--surface);border-radius:20px;padding:0 14px;cursor:pointer}
 .chip:disabled{opacity:.45}
-.bar{display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between;padding:8px 14px 12px;background:var(--bg)}
-textarea{flex:1 1 100%;resize:none;max-height:40vh;min-height:96px;border:1px solid var(--border);border-radius:12px;background:var(--surface);padding:10px 12px}
-textarea::placeholder{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.attach{flex:none;min-height:44px;min-width:44px;border:1px solid var(--border);border-radius:12px;background:var(--surface);cursor:pointer;font-size:20px;padding:0}
-.attach:disabled{opacity:.45}
-.tray{display:flex;gap:8px;flex-wrap:wrap;padding:8px 14px 0;background:var(--bg)}
+.bar{padding:8px 12px calc(10px + env(safe-area-inset-bottom,0px));background:var(--bg)}
+.composer{display:flex;flex-direction:column;border:1px solid var(--border);border-radius:18px;background:var(--surface);transition:border-color .15s,box-shadow .15s}
+.composer:focus-within{border-color:var(--accent);box-shadow:0 0 0 2px rgba(36,71,200,.14)}
+textarea{width:100%;resize:none;max-height:36vh;min-height:46px;border:0;outline:0;background:transparent;padding:11px 14px 4px;line-height:1.45}
+textarea:focus-visible{outline:0}
+textarea::placeholder{color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.c-tools{display:flex;align-items:center;justify-content:space-between;padding:4px 8px 8px;gap:8px}
+.c-right{display:flex;align-items:center;gap:6px}
+.icon-btn{display:inline-flex;align-items:center;justify-content:center;width:38px;height:38px;border:0;border-radius:50%;background:transparent;color:var(--muted);cursor:pointer;padding:0;transition:background .15s,color .15s}
+.icon-btn:hover:not(:disabled){background:var(--bg);color:var(--text)}
+.icon-btn:disabled{opacity:.38;cursor:default}
+.icon-btn[hidden]{display:none}
+#micBtn .ic-stop,#micBtn .ic-wait{display:none}
+#micBtn.rec{background:var(--pen);color:#fff;animation:pulse 1.4s infinite}
+#micBtn.rec .ic-mic{display:none}
+#micBtn.rec .ic-stop{display:block}
+#micBtn.wait .ic-mic{display:none}
+#micBtn.wait .ic-wait{display:block;animation:spin 1s linear infinite}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.72}}
+@keyframes spin{to{transform:rotate(360deg)}}
+.send-btn{display:inline-flex;align-items:center;justify-content:center;width:38px;height:38px;border:0;border-radius:50%;background:var(--accent);color:var(--on-accent);cursor:pointer;padding:0;transition:opacity .15s,transform .1s}
+.send-btn:active:not(:disabled){transform:scale(.94)}
+.send-btn:disabled{opacity:.32;cursor:default}
+.tray{display:flex;gap:8px;flex-wrap:wrap;padding:10px 12px 2px}
 .tray[hidden]{display:none}
-.file{display:flex;align-items:center;gap:6px;max-width:100%;min-height:36px;border:1px solid var(--border);background:var(--surface);border-radius:18px;padding:2px 2px 2px 8px;font-size:14px}
-.file img{width:28px;height:28px;object-fit:cover;border-radius:6px}
+.file{display:flex;align-items:center;gap:6px;max-width:100%;min-height:34px;border:1px solid var(--border);background:var(--bg);border-radius:17px;padding:2px 2px 2px 8px;font-size:14px}
+.file img{width:26px;height:26px;object-fit:cover;border-radius:6px}
 .file span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:150px}
-.file button{border:0;background:transparent;min-width:32px;min-height:32px;cursor:pointer;color:var(--muted);font-size:16px}
+.file button{border:0;background:transparent;min-width:30px;min-height:30px;cursor:pointer;color:var(--muted);font-size:16px}
 .att{display:flex;gap:6px;flex-wrap:wrap}
 .b .att:not(:first-child){margin-top:6px}
 .att img{max-width:140px;max-height:140px;border-radius:8px;display:block}
 .att span{font-size:14px;opacity:.9}
-#send.mic{font-size:20px;padding:0 12px}
-#send.rec{background:var(--pen);color:#fff;font-size:18px;padding:0 14px}
-#send{min-height:44px;min-width:44px;border:0;border-radius:12px;background:var(--accent);color:var(--on-accent);font-weight:600;padding:0 16px;cursor:pointer}
-#send:disabled{opacity:.45}
 :focus-visible{outline:3px solid var(--accent);outline-offset:2px}
 @media (max-width:480px){
   header{gap:8px;padding:8px 12px}
@@ -88,7 +102,7 @@ textarea::placeholder{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .hopen span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .hopen small{color:var(--muted)}
 .hdel{flex:none;color:var(--pen)}
-#toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(170px + env(safe-area-inset-bottom,0px));background:var(--pen);color:#fff;border-radius:10px;padding:10px 14px;max-width:90%;display:none;text-align:center}
+#toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(124px + env(safe-area-inset-bottom,0px));background:var(--pen);color:#fff;border-radius:10px;padding:10px 14px;max-width:90%;display:none;text-align:center;z-index:20}
 </style>
 </head>
 <body>
@@ -105,12 +119,27 @@ textarea::placeholder{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
     <button class="chip" data-a="rule">📘 Объясни правило</button>
     <button class="chip" data-a="check">✅ Проверь моё решение</button>
   </div>
-  <div class="tray" id="tray" hidden></div>
   <div class="bar">
-    <textarea id="box" rows="3" placeholder="Напиши или вставь задание…"></textarea>
-    <button class="attach" id="attach" title="Прикрепить фото или файл" aria-label="Прикрепить фото или файл">📎</button>
-    <input type="file" id="file" accept="image/*,application/pdf,text/plain,.txt,.md,.csv" multiple hidden>
-    <button id="send">Отправить</button>
+    <div class="composer" id="composer">
+      <div class="tray" id="tray" hidden></div>
+      <textarea id="box" rows="1" placeholder="Напиши или вставь задание…"></textarea>
+      <div class="c-tools">
+        <button type="button" class="icon-btn" id="attach" title="Прикрепить фото или файл" aria-label="Прикрепить фото или файл">
+          <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>
+        </button>
+        <input type="file" id="file" accept="image/*,application/pdf,text/plain,.txt,.md,.csv" multiple hidden>
+        <div class="c-right">
+          <button type="button" class="icon-btn" id="micBtn" title="Продиктовать голосом" aria-label="Сказать голосом">
+            <svg class="ic-mic" viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v1a7 7 0 0 0 14 0v-1"/><line x1="12" y1="18" x2="12" y2="22"/><line x1="8" y1="22" x2="16" y2="22"/></svg>
+            <svg class="ic-stop" viewBox="0 0 24 24" width="17" height="17" fill="currentColor" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2.5"/></svg>
+            <svg class="ic-wait" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9"/></svg>
+          </button>
+          <button type="button" class="send-btn" id="send" title="Отправить" aria-label="Отправить">
+            <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg>
+          </button>
+        </div>
+      </div>
+    </div>
   </div>
 </div>
 <dialog id="hist" aria-labelledby="hTitle">
@@ -121,8 +150,8 @@ textarea::placeholder{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 <script>
 (function(){
   var $=function(s){return document.querySelector(s)};
-  var chat=$('#chat'),box=$('#box'),sendBtn=$('#send'),chips=$('#chips'),toastEl=$('#toast');
-  var tray=$('#tray'),attachBtn=$('#attach'),fileIn=$('#file'),hist=$('#hist');
+  var chat=$('#chat'),box=$('#box'),sendBtn=$('#send'),micBtn=$('#micBtn'),chips=$('#chips'),toastEl=$('#toast');
+  var tray=$('#tray'),attachBtn=$('#attach'),fileIn=$('#file'),hist=$('#hist'),composer=$('#composer');
   var msgs=[],hints=0,busy=false,ctrl=null,tt=null;
   var chatId=0,dictated=false; // запись в истории; есть ли в поле надиктованный текст
   var pending=[],loading=0; // вложения к следующему сообщению и сколько файлов ещё готовится
@@ -156,28 +185,30 @@ textarea::placeholder{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
     if(window.podskazchikVoice&&typeof window.podskazchikVoice.available==='function')return window.podskazchikVoice.available();
     return !!(window.SpeechRecognition||window.webkitSpeechRecognition);
   }
-  function micMode(){return !busy&&!loading&&!transcribing&&!recStop&&!box.value.trim()&&!pending.length&&hasVoice()}
 
   function setUI(){
+    var showMic=!!recStop||transcribing||hasVoice();
+    micBtn.hidden=!showMic;
     if(recStop){
-      sendBtn.disabled=false;
-      sendBtn.textContent='⏹';
-      sendBtn.classList.add('rec');
-      sendBtn.classList.remove('mic');
-      sendBtn.setAttribute('aria-label','Остановить запись');
+      micBtn.disabled=false;
+      micBtn.classList.add('rec');
+      micBtn.classList.remove('wait');
+      micBtn.setAttribute('aria-label','Остановить запись');
+      micBtn.title='Остановить запись';
     }else if(transcribing){
-      sendBtn.disabled=true;
-      sendBtn.textContent='…';
-      sendBtn.classList.remove('rec','mic');
-      sendBtn.setAttribute('aria-label','Распознаю речь');
+      micBtn.disabled=true;
+      micBtn.classList.remove('rec');
+      micBtn.classList.add('wait');
+      micBtn.setAttribute('aria-label','Распознаю речь');
+      micBtn.title='Распознаю речь…';
     }else{
-      var mic=micMode();
-      sendBtn.disabled=busy||loading>0;
-      sendBtn.textContent=mic?'🎤':'Отправить';
-      sendBtn.classList.remove('rec');
-      sendBtn.classList.toggle('mic',mic);
-      sendBtn.setAttribute('aria-label',mic?'Сказать голосом':'Отправить');
+      micBtn.disabled=busy||loading>0;
+      micBtn.classList.remove('rec','wait');
+      micBtn.setAttribute('aria-label','Сказать голосом');
+      micBtn.title='Продиктовать голосом';
     }
+    var canSend=!busy&&loading===0&&!recStop&&!transcribing&&(!!box.value.trim()||pending.length>0);
+    sendBtn.disabled=!canSend;
     attachBtn.disabled=busy||!!recStop||transcribing;
     var cs=chips.querySelectorAll('.chip');for(var i=0;i<cs.length;i++)cs[i].disabled=busy||loading>0||!!recStop||transcribing;
     chips.hidden=msgs.length===0&&!busy;
@@ -398,9 +429,13 @@ textarea::placeholder{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
     setUI();
   }
 
-  sendBtn.addEventListener('click',function(){
+  micBtn.addEventListener('click',function(){
     if(recStop){var s=recStop;recStop=null;setUI();s();return}
-    if(micMode())voice();else submit();
+    if(!busy&&!loading&&!transcribing)voice();
+  });
+  sendBtn.addEventListener('click',function(){submit()});
+  composer.addEventListener('click',function(e){
+    if(!e.target.closest('button,input,.file'))box.focus();
   });
   box.addEventListener('keydown',function(e){if((e.ctrlKey||e.metaKey)&&e.key==='Enter')submit()});
   box.addEventListener('input',function(e){
