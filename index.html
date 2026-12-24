@@ -1,0 +1,427 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Подсказчик">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#1a2231" media="(prefers-color-scheme: dark)">
+<link rel="apple-touch-icon" href="./apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="180x180" href="./apple-touch-icon.png">
+<link rel="manifest" href="./manifest.webmanifest">
+<title>Подсказчик — помощник по учёбе</title>
+<style>
+:root{
+  --bg:#eef3f8;--grid:#d5e0ec;--surface:#fff;--text:#1b2433;--muted:#5d6b7e;
+  --accent:#2447c8;--on-accent:#fff;--border:#cdd8e6;--me:#2447c8;--me-text:#fff;
+  --pen:#c8372d;--ok:#1f7a4d;
+  box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);
+  color-scheme:light;
+}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme="light"]){
+    --bg:#121722;--grid:#1c2535;--surface:#1a2231;--text:#e6ebf4;--muted:#9aa7bb;
+    --accent:#8aa4ff;--on-accent:#0e1633;--border:#2b364b;--me:#2f4fcf;--me-text:#fff;
+    --pen:#ff8c82;--ok:#6fd6a1;color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#121722;--grid:#1c2535;--surface:#1a2231;--text:#e6ebf4;--muted:#9aa7bb;
+  --accent:#8aa4ff;--on-accent:#0e1633;--border:#2b364b;--me:#2f4fcf;--me-text:#fff;
+  --pen:#ff8c82;--ok:#6fd6a1;color-scheme:dark;
+}
+html{scroll-padding-top:env(safe-area-inset-top,0px);height:100%}
+*{box-sizing:border-box}
+body{margin:0;height:100%;background:var(--bg);color:var(--text);
+  font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.app{display:flex;flex-direction:column;height:100%;height:100dvh;max-width:720px;margin:0 auto;background:var(--bg)}
+header{display:flex;align-items:center;gap:10px;padding:10px 14px;border-bottom:2px solid var(--pen);background:var(--surface)}
+h1{margin:0;font-weight:700;font-size:26px;line-height:1.1;color:var(--accent);flex:1}
+select,button,textarea{font:inherit;color:inherit}
+select{min-height:40px;border:1px solid var(--border);border-radius:8px;background:var(--bg);padding:0 8px}
+.ghost{min-height:40px;border:1px solid var(--border);background:transparent;border-radius:8px;padding:0 12px;cursor:pointer}
+#chat{flex:1;overflow-y:auto;padding:16px 14px;display:flex;flex-direction:column;gap:12px;
+  background-image:linear-gradient(var(--grid) 1px,transparent 1px),linear-gradient(90deg,var(--grid) 1px,transparent 1px);
+  background-size:24px 24px}
+.b{max-width:88%;padding:10px 13px;border-radius:12px;white-space:pre-wrap;overflow-wrap:anywhere}
+.me{align-self:flex-end;background:var(--me);color:var(--me-text);border-bottom-right-radius:3px}
+.bot{align-self:flex-start;background:var(--surface);border:1px solid var(--border);border-left:4px solid var(--ok);border-bottom-left-radius:3px}
+.hello{align-self:stretch;max-width:none;background:var(--surface);border:1px dashed var(--accent);border-left:1px dashed var(--accent)}
+.hello b{display:block;margin-bottom:4px}
+.typing{color:var(--muted)}
+.chips{display:flex;gap:8px;overflow-x:auto;padding:8px 14px 0;background:var(--bg)}
+.chips[hidden]{display:none}
+.chip{flex:none;min-height:40px;border:1px solid var(--accent);color:var(--accent);background:var(--surface);border-radius:20px;padding:0 14px;cursor:pointer}
+.chip:disabled{opacity:.45}
+.bar{display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between;padding:8px 14px 12px;background:var(--bg)}
+textarea{flex:1 1 100%;resize:none;max-height:40vh;min-height:96px;border:1px solid var(--border);border-radius:12px;background:var(--surface);padding:10px 12px}
+textarea::placeholder{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.attach{flex:none;min-height:44px;min-width:44px;border:1px solid var(--border);border-radius:12px;background:var(--surface);cursor:pointer;font-size:20px;padding:0}
+.attach:disabled{opacity:.45}
+.tray{display:flex;gap:8px;flex-wrap:wrap;padding:8px 14px 0;background:var(--bg)}
+.tray[hidden]{display:none}
+.file{display:flex;align-items:center;gap:6px;max-width:100%;min-height:36px;border:1px solid var(--border);background:var(--surface);border-radius:18px;padding:2px 2px 2px 8px;font-size:14px}
+.file img{width:28px;height:28px;object-fit:cover;border-radius:6px}
+.file span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:150px}
+.file button{border:0;background:transparent;min-width:32px;min-height:32px;cursor:pointer;color:var(--muted);font-size:16px}
+.att{display:flex;gap:6px;flex-wrap:wrap}
+.b .att:not(:first-child){margin-top:6px}
+.att img{max-width:140px;max-height:140px;border-radius:8px;display:block}
+.att span{font-size:14px;opacity:.9}
+#send.mic{font-size:20px;padding:0 12px}
+#send{min-height:44px;min-width:44px;border:0;border-radius:12px;background:var(--accent);color:var(--on-accent);font-weight:600;padding:0 16px;cursor:pointer}
+#send:disabled{opacity:.45}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+@media (max-width:480px){
+  header{flex-wrap:wrap;gap:8px;padding:8px 12px}
+  h1{font-size:22px}
+  header select{order:2;min-width:0}
+  #subj{flex:1 1 60%}
+  #grade{flex:1 1 30%}
+}
+/* Клавиатура открыта на телефоне: шапка уступает место переписке. */
+@media (max-height:480px){.app:has(#box:focus) header{display:none}}
+#hist{width:100%;max-width:720px;height:100%;max-height:100%;margin:0 auto;padding:0;border:0;background:var(--bg);color:var(--text)}
+.hhead{position:sticky;top:0;display:flex;align-items:center;padding:10px 14px;border-bottom:2px solid var(--pen);background:var(--surface)}
+.hhead h2{flex:1;margin:0;font-size:20px;color:var(--accent)}
+#hlist{padding:12px 14px;display:flex;flex-direction:column;gap:8px}
+.hrow{display:flex;gap:8px}
+.hopen{flex:1;min-width:0;text-align:left;border:1px solid var(--border);border-radius:12px;background:var(--surface);padding:10px 12px;cursor:pointer}
+.hopen span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hopen small{color:var(--muted)}
+.hdel{flex:none;color:var(--pen)}
+#toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(170px + env(safe-area-inset-bottom,0px));background:var(--pen);color:#fff;border-radius:10px;padding:10px 14px;max-width:90%;display:none;text-align:center}
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <h1>Подсказчик</h1>
+    <select id="subj" aria-label="Предмет">
+      <option>Математика</option><option>Физика</option><option>Химия</option>
+      <option>Русский язык</option><option>Литература</option><option>Биология</option><option>История</option>
+      <option>Английский язык</option><option>Информатика</option><option>Другой предмет</option>
+    </select>
+    <select id="grade" aria-label="Класс"></select>
+    <button class="ghost" id="histBtn" title="История" aria-label="История">🕘</button>
+    <button class="ghost" id="reset" title="Новое задание" aria-label="Новое задание">＋</button>
+  </header>
+  <main id="chat" aria-live="polite"></main>
+  <div class="chips" id="chips" hidden>
+    <button class="chip" data-a="hint">💡 Подсказка</button>
+    <button class="chip" data-a="start">🧭 С чего начать?</button>
+    <button class="chip" data-a="rule">📘 Объясни правило</button>
+    <button class="chip" data-a="check">✅ Проверь моё решение</button>
+  </div>
+  <div class="tray" id="tray" hidden></div>
+  <div class="bar">
+    <textarea id="box" rows="3" placeholder="Напиши или вставь задание…"></textarea>
+    <button class="attach" id="attach" title="Прикрепить фото или файл" aria-label="Прикрепить фото или файл">📎</button>
+    <input type="file" id="file" accept="image/*,application/pdf,text/plain,.txt,.md,.csv" multiple hidden>
+    <button id="send">Отправить</button>
+  </div>
+</div>
+<dialog id="hist" aria-labelledby="hTitle">
+  <div class="hhead"><h2 id="hTitle">История</h2><button class="ghost" id="hClose" aria-label="Закрыть историю">✕</button></div>
+  <div id="hlist"></div>
+</dialog>
+<div id="toast" role="status"></div>
+<script>
+(function(){
+  var $=function(s){return document.querySelector(s)};
+  var chat=$('#chat'),box=$('#box'),sendBtn=$('#send'),chips=$('#chips'),toastEl=$('#toast');
+  var tray=$('#tray'),attachBtn=$('#attach'),fileIn=$('#file'),hist=$('#hist');
+  var msgs=[],hints=0,busy=false,ctrl=null,tt=null;
+  var chatId=0,dictated=false; // запись в истории; есть ли в поле надиктованный текст
+  var pending=[],loading=0; // вложения к следующему сообщению и сколько файлов ещё готовится
+  var MAX_FILES=4,MAX_FILES_TOTAL=8,IMG_SIDE=1600,MAX_PDF=5*1024*1024,MAX_TEXT=30000;
+
+  var g=$('#grade');
+  for(var i=1;i<=11;i++){var o=document.createElement('option');o.value=i;o.textContent=i+' класс';if(i===7)o.selected=true;g.appendChild(o)}
+
+  function toast(t){toastEl.textContent=t;toastEl.style.display='block';clearTimeout(tt);tt=setTimeout(function(){toastEl.style.display='none'},3500)}
+  function scroll(){chat.scrollTop=chat.scrollHeight}
+  function bubble(cls,text,files){
+    var d=document.createElement('div');d.className='b '+cls;d.textContent=text;
+    if(files&&files.length){
+      var a=document.createElement('div');a.className='att';
+      files.forEach(function(f){
+        if(f.kind==='image'){var im=document.createElement('img');im.src='data:'+f.mime+';base64,'+f.data;im.alt=f.name;a.appendChild(im)}
+        else{var sp=document.createElement('span');sp.textContent='📎 '+f.name;a.appendChild(sp)}
+      });
+      d.appendChild(a);
+    }
+    chat.appendChild(d);scroll();return d;
+  }
+
+  function hello(){
+    var d=document.createElement('div');d.className='b bot hello';
+    d.innerHTML='<b>Привет! Давай разберёмся вместе.</b>Выбери предмет и класс, пришли задание — и я буду подсказывать шаг за шагом. Ответ я не назову: решение должно получиться у тебя.<br>Задание можно сфотографировать 📎 или продиктовать 🎤.<br>Не пиши здесь имя, адрес и телефон.';
+    chat.appendChild(d);
+  }
+
+  // Голос: в приложении — системное распознавание Android, в браузере — Web Speech API, если есть.
+  function voiceFn(){
+    if(window.podskazchikVoice!==undefined)return window.podskazchikVoice||null;
+    var R=window.SpeechRecognition||window.webkitSpeechRecognition;
+    if(!R)return null;
+    return function(done){
+      var r=new R();r.lang='ru-RU';r.interimResults=false;r.maxAlternatives=1;
+      r.onresult=function(e){done(e.results[0][0].transcript)};
+      r.onerror=function(){toast('Не получилось распознать речь. Попробуй ещё раз.')};
+      r.start();toast('Говори…');
+    };
+  }
+  function micMode(){return !busy&&!loading&&!box.value.trim()&&!pending.length&&!!voiceFn()}
+
+  function setUI(){
+    var mic=micMode();
+    sendBtn.disabled=busy||loading>0;
+    sendBtn.textContent=mic?'🎤':'Отправить';
+    sendBtn.classList.toggle('mic',mic);
+    sendBtn.setAttribute('aria-label',mic?'Сказать голосом':'Отправить');
+    attachBtn.disabled=busy;
+    var cs=chips.querySelectorAll('.chip');for(var i=0;i<cs.length;i++)cs[i].disabled=busy||loading>0;
+    chips.hidden=msgs.length===0&&!busy;
+    box.placeholder=msgs.length?'Твоя мысль, шаг или решение…':'Напиши или вставь задание…';
+    renderTray();
+  }
+  window.podskazchikRefresh=setUI;
+
+  function renderTray(){
+    tray.textContent='';
+    tray.hidden=!pending.length&&!loading;
+    pending.forEach(function(f,i){
+      var c=document.createElement('div');c.className='file';
+      if(f.thumb){var im=document.createElement('img');im.src=f.thumb;im.alt='';c.appendChild(im)}
+      var n=document.createElement('span');n.textContent=f.thumb?f.name:'📄 '+f.name;c.appendChild(n);
+      var x=document.createElement('button');x.textContent='✕';x.setAttribute('aria-label','Убрать '+f.name);
+      x.addEventListener('click',function(){pending.splice(i,1);setUI()});
+      c.appendChild(x);tray.appendChild(c);
+    });
+    if(loading){var l=document.createElement('div');l.className='file';l.textContent='Готовлю файл…';tray.appendChild(l)}
+  }
+
+  // Вложения: фото уменьшаем до 1600 px и пересохраняем в JPEG, PDF и текст передаём как есть.
+  function sentFiles(){var n=0;msgs.forEach(function(m){n+=(m.files||[]).length});return n}
+  function loadImage(file){
+    return new Promise(function(res,rej){
+      var u=URL.createObjectURL(file),im=new Image();
+      im.onload=function(){res(im);URL.revokeObjectURL(u)};
+      im.onerror=function(){URL.revokeObjectURL(u);rej(new Error('img'))};
+      im.src=u;
+    });
+  }
+  async function prepImage(file){
+    var im=await loadImage(file);
+    var k=Math.min(1,IMG_SIDE/Math.max(im.naturalWidth,im.naturalHeight));
+    var c=document.createElement('canvas');c.width=Math.round(im.naturalWidth*k);c.height=Math.round(im.naturalHeight*k);
+    var x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(im,0,0,c.width,c.height);
+    var url=c.toDataURL('image/jpeg',0.85);
+    return {kind:'image',mime:'image/jpeg',name:file.name||'фото.jpg',data:url.split(',')[1],thumb:url};
+  }
+  function readB64(file){
+    return new Promise(function(res,rej){
+      var r=new FileReader();r.onload=function(){res(String(r.result).split(',')[1]||'')};r.onerror=rej;r.readAsDataURL(file);
+    });
+  }
+  // Возвращает список вложений: PDF в приложении превращается в картинки страниц (не больше free).
+  async function prepFile(file,free){
+    var name=file.name||'файл',type=file.type||'',low=name.toLowerCase();
+    if(/^image\//.test(type)&&type!=='image/svg+xml')return [await prepImage(file)];
+    if(type==='application/pdf'||/\.pdf$/.test(low)){
+      var pages=window.podskazchikPdfPages;
+      if(file.size>(pages?4:1)*MAX_PDF)throw new Error('PDF слишком большой. Сфотографируй нужные страницы.');
+      if(!pages)return [{kind:'pdf',name:name,data:await readB64(file)}];
+      var r=await pages(await readB64(file),free);
+      if(r.error)throw new Error(r.error);
+      if(r.total>r.pages.length)toast('Из «'+name+'» взял страниц: '+r.pages.length+' из '+r.total+'. Остальные сфотографируй отдельно.');
+      return r.pages.map(function(d,i){
+        return {kind:'image',mime:'image/jpeg',name:name+(r.total>1?' — стр. '+(i+1):''),data:d,thumb:'data:image/jpeg;base64,'+d};
+      });
+    }
+    if(/^text\//.test(type)||/\.(txt|md|csv)$/.test(low)){
+      var t=await file.text();
+      if(!t.trim())throw new Error('Файл «'+name+'» пустой.');
+      if(t.length>MAX_TEXT)throw new Error('Файл «'+name+'» слишком длинный. Пришли нужный кусок.');
+      return [{kind:'text',name:name,text:t}];
+    }
+    throw new Error('Файл «'+name+'» не подходит: пришли фото, PDF или текстовый файл.');
+  }
+  async function addFiles(list){
+    var files=Array.prototype.slice.call(list||[]);
+    for(var i=0;i<files.length;i++){
+      if(pending.length>=MAX_FILES){toast('К одному сообщению — не больше '+MAX_FILES+' файлов.');break}
+      var free=Math.min(MAX_FILES-pending.length,MAX_FILES_TOTAL-sentFiles()-pending.length);
+      if(free<=0){toast('В этом задании уже много файлов. Начни новое кнопкой «＋».');break}
+      loading++;setUI();
+      try{pending=pending.concat((await prepFile(files[i],free)).slice(0,free))}
+      catch(e){toast(e&&e.message&&e.message!=='img'?e.message:'Не получилось открыть файл «'+(files[i].name||'')+'».')}
+      loading--;setUI();
+    }
+  }
+  attachBtn.addEventListener('click',function(){if(!busy)fileIn.click()});
+  fileIn.addEventListener('change',function(){var f=fileIn.files;addFiles(f).then(function(){fileIn.value=''})});
+  box.addEventListener('paste',function(e){
+    var fs=e.clipboardData&&e.clipboardData.files;
+    if(fs&&fs.length){e.preventDefault();addFiles(fs)}
+  });
+
+  function friendly(e){return (e&&e.name!=='TypeError'&&e.message)||'Нет связи с сервером. Проверь интернет и отправь ещё раз.'}
+
+  // В браузере запрос идёт на /api/chat. Android-приложение подставляет свой транспорт window.podskazchikChat.
+  async function webChat(payload,signal){
+    var resp=await fetch('/api/chat',{method:'POST',headers:{'content-type':'application/json'},signal:signal,
+      body:JSON.stringify(payload)});
+    var d=await resp.json().catch(function(){return {}});
+    return {ok:resp.ok,data:d};
+  }
+
+  var epoch=0;
+  // История: переписка лежит только на этом устройстве, в IndexedDB. Список (meta) отдельно от чатов с фото.
+  function db(mode,fn){
+    return new Promise(function(res,rej){
+      var q=indexedDB.open('podskazchik',1);
+      q.onupgradeneeded=function(){q.result.createObjectStore('meta',{keyPath:'id'});q.result.createObjectStore('chats',{keyPath:'id'})};
+      q.onerror=function(){rej(q.error)};
+      q.onsuccess=function(){
+        var d=q.result,t=d.transaction(['meta','chats'],mode),r=fn(t);
+        t.oncomplete=function(){d.close();res(r.result)};
+        t.onabort=function(){d.close();rej(t.error)};
+      };
+    });
+  }
+  function saveChat(){
+    if(!chatId)chatId=Date.now();
+    var m=msgs[0],meta={id:chatId,title:(m.label||m.content).slice(0,120),subject:$('#subj').value,grade:+g.value};
+    db('readwrite',function(t){
+      t.objectStore('meta').put(meta);
+      return t.objectStore('chats').put({id:chatId,hints:hints,msgs:msgs});
+    }).catch(function(){toast('Не получилось сохранить чат в историю.')});
+  }
+  async function openChat(meta){
+    var c=await db('readonly',function(t){return t.objectStore('chats').get(meta.id)});
+    fresh();chat.textContent='';
+    chatId=meta.id;hints=c.hints;msgs=c.msgs;$('#subj').value=meta.subject;g.value=meta.grade;
+    msgs.forEach(function(m){bubble(m.role==='user'?'me':'bot',m.label!=null?m.label:m.content,m.files)});
+    hist.close();setUI();scroll();
+  }
+  async function deleteChat(id){
+    await db('readwrite',function(t){t.objectStore('meta').delete(id);return t.objectStore('chats').delete(id)});
+    if(id===chatId)fresh();
+  }
+  var histFail=function(){toast('Не получилось открыть историю.');hist.close()};
+  async function showHistory(){
+    var all=await db('readonly',function(t){return t.objectStore('meta').getAll()}),list=$('#hlist');
+    list.textContent=all.length?'':'Здесь появятся твои задания.';
+    all.reverse().forEach(function(m){
+      var row=document.createElement('div'),o=document.createElement('button'),x=document.createElement('button');
+      var title=document.createElement('span'),info=document.createElement('small');
+      row.className='hrow';o.className='hopen';x.className='ghost hdel';
+      title.textContent=m.title;
+      info.textContent=m.subject+', '+m.grade+' класс · '+new Date(m.id).toLocaleString('ru-RU',{day:'numeric',month:'long',hour:'2-digit',minute:'2-digit'});
+      o.appendChild(title);o.appendChild(info);
+      o.addEventListener('click',function(){openChat(m).catch(histFail)});
+      x.textContent='✕';x.setAttribute('aria-label','Удалить из истории');
+      x.addEventListener('click',function(){
+        if(x.textContent==='✕'){x.textContent='Удалить?';x.setAttribute('aria-label','Точно удалить?');return}
+        deleteChat(m.id).then(showHistory).catch(histFail);
+      });
+      row.appendChild(o);row.appendChild(x);list.appendChild(row);
+    });
+    if(!hist.open)hist.showModal();
+  }
+  $('#histBtn').addEventListener('click',function(){showHistory().catch(histFail)});
+  $('#hClose').addEventListener('click',function(){hist.close()});
+  // Кнопка «Назад» Android: true — закрыли историю, из приложения не выходим.
+  window.podskazchikBack=function(){if(!hist.open)return false;hist.close();return true};
+
+  async function ask(text,label,restore,files,voice){
+    if(busy)return;
+    var my=++epoch;
+    files=files||[];
+    var m={role:'user',content:text};
+    if(label!=null)m.label=label;
+    if(voice)m.voice=true;
+    if(files.length)m.files=files.map(function(f){var o={};for(var k in f)if(k!=='thumb')o[k]=f[k];return o});
+    busy=true;msgs.push(m);setUI();
+    var me=bubble('me',label!=null?label:text,files);
+    var bot=bubble('bot typing','Думаю…');
+    ctrl=new AbortController();
+    try{
+      var payload={subject:$('#subj').value,grade:+g.value,messages:msgs};
+      var r=window.podskazchikChat?await window.podskazchikChat(payload):await webChat(payload,ctrl.signal);
+      if(my!==epoch)return; // пока ждали ответ, начали новое задание
+      if(!r.ok)throw {message:r.data&&r.data.error};
+      bot.textContent=r.data.text;bot.classList.remove('typing');
+      msgs.push({role:'assistant',content:r.data.text});
+      saveChat();
+    }catch(e){
+      if(my!==epoch)return;
+      msgs.pop();me.remove();bot.remove();
+      if(restore){box.value=restore;dictated=!!voice;grow()}
+      if(files.length)pending=files.concat(pending).slice(0,MAX_FILES);
+      if(!(e&&e.name==='AbortError'))toast(friendly(e));
+    }
+    busy=false;setUI();scroll();
+  }
+
+  function grow(){box.style.height='auto';box.style.height=box.scrollHeight+2+'px'}
+  function clearBox(){var v=dictated;box.value='';dictated=false;pending=[];grow();return v}
+
+  function submit(){
+    var t=box.value.trim(),files=pending;
+    if((!t&&!files.length)||busy||loading)return;
+    var v=clearBox();
+    ask(t||'Вот моё задание во вложении. Помоги мне разобраться.',t,t,files,v);
+  }
+
+  function voice(){
+    var fn=voiceFn();if(!fn)return;
+    fn(function(text){
+      text=String(text||'').trim();if(!text)return;
+      var cur=box.value.trim();
+      box.value=cur?cur+' '+text:text.charAt(0).toUpperCase()+text.slice(1);
+      dictated=true;box.dispatchEvent(new Event('input'));box.focus();
+    });
+  }
+
+  sendBtn.addEventListener('click',function(){if(micMode())voice();else submit()});
+  box.addEventListener('keydown',function(e){if((e.ctrlKey||e.metaKey)&&e.key==='Enter')submit()});
+  box.addEventListener('input',function(){if(!box.value.trim())dictated=false;grow();setUI()});
+
+  chips.addEventListener('click',function(e){
+    var b=e.target.closest('.chip');if(!b||busy)return;
+    var a=b.getAttribute('data-a');
+    if(a==='hint'){
+      hints++;
+      ask('Дай подсказку №'+hints+'. Сделай её чуть конкретнее предыдущих, но не называй ответ и не делай последний шаг за меня.','💡 Нужна подсказка');
+    }else if(a==='start'){
+      ask('Я не понимаю, с чего начать. Помоги разобраться в условии: задай мне наводящие вопросы.','🧭 С чего начать?');
+    }else if(a==='rule'){
+      ask('Объясни правило или тему, которая нужна для этого задания, на коротком примере с другими данными. Моё задание не решай.','📘 Объясни правило');
+    }else{
+      var t=box.value.trim(),files=pending;
+      if(loading)return;
+      if(!t&&!files.length){toast('Напиши своё решение в поле внизу или прикрепи его фото 📎.');box.focus();return}
+      var v=clearBox();
+      ask('Проверь моё решение (правильный ответ не называй):\n'+(t||'решение во вложении'),'✅ Проверь моё решение'+(t?':\n'+t:''),t,files,v);
+    }
+  });
+
+  function fresh(){
+    if(ctrl)ctrl.abort();
+    epoch++;
+    msgs=[];hints=0;busy=false;chatId=0;clearBox();chat.textContent='';hello();setUI();
+  }
+  $('#reset').addEventListener('click',fresh);
+
+  hello();setUI();
+})();
+</script>
+<script type="module" src="./ios-bridge.js"></script>
+</body>
+</html>
