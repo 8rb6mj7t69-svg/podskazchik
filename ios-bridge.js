@@ -1,6 +1,6 @@
 // Веб/iOS-мост Подсказчика (замена android-bridge.js для Safari и PWA на iPhone).
-// Хранит настройки локально на самом телефоне, общается напрямую с routerai / DeepSeek
-// (или через свой сервер) и рендерит страницы PDF в JPEG через PDF.js.
+// Хранит настройки (включая класс ученика) локально на самом телефоне, общается напрямую
+// с routerai / DeepSeek, поддерживает голосовой ввод на iOS и рендерит PDF в JPEG через PDF.js.
 import { parse, chatRequest, replyText, hasFiles, unsupported, PROVIDERS, providerName } from './core.js';
 
 const STORAGE_KEY = 'podskazchik_cfg_v1';
@@ -19,12 +19,18 @@ const ERR = {
   down: 'Помощник сейчас недоступен. Попробуй ещё раз через минуту.'
 };
 
+function clampGrade(v) {
+  const n = parseInt(v, 10);
+  return n >= 1 && n <= 11 ? n : 0;
+}
+
 function loadConfig() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return { provider: 'deepseek', apiKey: '', model: '', apiBase: '', serverUrl: '' };
+    if (!raw) return { grade: 0, provider: 'deepseek', apiKey: '', model: '', apiBase: '', serverUrl: '' };
     const d = JSON.parse(raw) || {};
     return {
+      grade: clampGrade(d.grade),
       provider: providerName(d.provider),
       apiKey: typeof d.apiKey === 'string' ? d.apiKey.trim() : '',
       model: typeof d.model === 'string' ? d.model.trim() : '',
@@ -32,7 +38,7 @@ function loadConfig() {
       serverUrl: typeof d.serverUrl === 'string' ? d.serverUrl.trim() : ''
     };
   } catch (e) {
-    return { provider: 'deepseek', apiKey: '', model: '', apiBase: '', serverUrl: '' };
+    return { grade: 0, provider: 'deepseek', apiKey: '', model: '', apiBase: '', serverUrl: '' };
   }
 }
 
@@ -46,6 +52,8 @@ function activeMode(cfg) {
   return 'none';
 }
 
+window.podskazchikGrade = () => loadConfig().grade || 7;
+
 // Быстрый импорт настроек по одноразовой ссылке #setup=... (фрагмент # не уходит по сети).
 (function importFromHash() {
   const h = location.hash || '';
@@ -58,6 +66,7 @@ function activeMode(cfg) {
     if (incoming && typeof incoming === 'object') {
       const cur = loadConfig();
       saveConfig({
+        grade: clampGrade(incoming.grade) || cur.grade,
         provider: providerName(incoming.provider || cur.provider),
         apiKey: typeof incoming.apiKey === 'string' ? incoming.apiKey.trim() : cur.apiKey,
         model: typeof incoming.model === 'string' ? incoming.model.trim() : cur.model,
@@ -73,11 +82,14 @@ function activeMode(cfg) {
 
 const fail = error => ({ ok: false, data: { error } });
 
-// Стили и верстка окна настроек ⚙ в родном дизайне Подсказчика.
+const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const isStandalone = () => window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+
+// Стили и верстка окна настроек ⚙ и одноразового выбора класса.
 const style = document.createElement('style');
 style.textContent = `
-#cfgDlg{width:min(94vw,480px);max-height:90dvh;margin:auto;padding:0;border:1px solid var(--border);border-radius:16px;background:var(--surface);color:var(--text);box-shadow:0 16px 40px rgba(0,0,0,.25)}
-#cfgDlg::backdrop{background:rgba(15,20,30,.55)}
+#cfgDlg,#gradeOnceDlg{width:min(94vw,480px);max-height:90dvh;margin:auto;padding:0;border:1px solid var(--border);border-radius:16px;background:var(--surface);color:var(--text);box-shadow:0 16px 40px rgba(0,0,0,.25)}
+#cfgDlg::backdrop,#gradeOnceDlg::backdrop{background:rgba(15,20,30,.55)}
 .cfg-head{position:sticky;top:0;display:flex;align-items:center;justify-content:space-between;padding:12px 16px;border-bottom:2px solid var(--pen);background:var(--surface)}
 .cfg-head h2{margin:0;font-size:20px;color:var(--accent)}
 .cfg-body{padding:14px 16px;display:flex;flex-direction:column;gap:12px;overflow-y:auto}
@@ -98,17 +110,32 @@ style.textContent = `
 `;
 document.head.appendChild(style);
 
+function gradeOptionsHtml(selected) {
+  const sel = selected || 7;
+  let out = '';
+  for (let i = 1; i <= 11; i++) {
+    out += `<option value="${i}"${i === sel ? ' selected' : ''}>${i} класс</option>`;
+  }
+  return out;
+}
+
 const dlg = document.createElement('dialog');
 dlg.id = 'cfgDlg';
 dlg.setAttribute('aria-labelledby', 'cfgTitle');
 dlg.innerHTML = `
   <form method="dialog" id="cfgForm">
     <div class="cfg-head">
-      <h2 id="cfgTitle">⚙ Подключение</h2>
+      <h2 id="cfgTitle">⚙ Настройки</h2>
       <button type="button" class="ghost" id="cfgClose" aria-label="Закрыть">✕</button>
     </div>
     <div class="cfg-body">
       <div id="cfgStatus" class="cfg-status"></div>
+
+      <div class="cfg-field">
+        <label for="cfgGrade">Класс ученика</label>
+        <select id="cfgGrade" class="cfg-input">${gradeOptionsHtml(7)}</select>
+        <small>Подсказчик подстраивает объяснения под программу выбранного класса.</small>
+      </div>
 
       <div class="cfg-field">
         <label for="cfgProv">Поставщик нейросети</label>
@@ -160,6 +187,38 @@ dlg.innerHTML = `
 `;
 document.body.appendChild(dlg);
 
+// Одноразовое окно выбора класса (показывается 1 раз, если ключ уже настроен, а класс ещё не выбирали).
+const gradeDlg = document.createElement('dialog');
+gradeDlg.id = 'gradeOnceDlg';
+gradeDlg.setAttribute('aria-labelledby', 'gradeOnceTitle');
+gradeDlg.innerHTML = `
+  <form method="dialog" id="gradeOnceForm">
+    <div class="cfg-head">
+      <h2 id="gradeOnceTitle">🎓 Выбери класс</h2>
+    </div>
+    <div class="cfg-body">
+      <div class="cfg-field">
+        <label for="gradeOnceSel">В каком классе учится ученик?</label>
+        <select id="gradeOnceSel" class="cfg-input">${gradeOptionsHtml(7)}</select>
+        <small>Спрашиваем один раз. Потом класс всегда можно поменять в настройках ⚙.</small>
+      </div>
+    </div>
+    <div class="cfg-foot">
+      <button type="submit" class="cfg-save" style="width:100%">Сохранить</button>
+    </div>
+  </form>
+`;
+document.body.appendChild(gradeDlg);
+
+gradeDlg.querySelector('#gradeOnceForm').addEventListener('submit', e => {
+  e.preventDefault();
+  const cfg = loadConfig();
+  cfg.grade = clampGrade(gradeDlg.querySelector('#gradeOnceSel').value) || 7;
+  saveConfig(cfg);
+  gradeDlg.close();
+});
+
+const elGrade = dlg.querySelector('#cfgGrade');
 const elProv = dlg.querySelector('#cfgProv');
 const elKey = dlg.querySelector('#cfgKey');
 const elEye = dlg.querySelector('#cfgEye');
@@ -192,6 +251,7 @@ function updateProviderHints() {
 function openSettings(msg) {
   const cfg = loadConfig();
   const mode = activeMode(cfg);
+  elGrade.value = String(cfg.grade || 7);
   elProv.value = cfg.provider;
   elKey.type = 'password';
   elKey.value = '';
@@ -204,25 +264,24 @@ function openSettings(msg) {
   elSrv.value = cfg.serverUrl;
   elAdv.open = Boolean(cfg.apiBase || cfg.serverUrl);
 
+  const gText = (cfg.grade || 7) + ' класс';
   if (msg) {
     elStatus.textContent = msg;
     elStatus.className = 'cfg-status';
   } else if (mode === 'server') {
-    elStatus.textContent = '✓ Работаю через сервер: ' + cfg.serverUrl;
+    elStatus.textContent = '✓ ' + gText + ' · Сервер: ' + cfg.serverUrl;
     elStatus.className = 'cfg-status ok';
   } else if (mode === 'direct') {
     const pTitle = PROVIDERS[cfg.provider].title;
     const mName = cfg.model || PROVIDERS[cfg.provider].model || 'не указана';
-    elStatus.textContent = '✓ Ключ ' + pTitle + ' сохранён (модель: ' + mName + ')';
+    elStatus.textContent = '✓ ' + gText + ' · Ключ ' + pTitle + ' (модель: ' + mName + ')';
     elStatus.className = 'cfg-status ok';
   } else {
-    elStatus.textContent = 'Ключ ещё не сохранён. Вставь API-ключ и нажми «Сохранить».';
+    elStatus.textContent = 'Выбери класс, вставь API-ключ и нажми «Сохранить».';
     elStatus.className = 'cfg-status';
   }
 
-  const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-  const isStandalone = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
-  elIosTip.hidden = !(isIOS && !isStandalone);
+  elIosTip.hidden = !(isIOS && !isStandalone());
 
   updateProviderHints();
   if (!dlg.open) dlg.showModal();
@@ -245,11 +304,13 @@ dlg.querySelector('#cfgClear').addEventListener('click', () => {
   elKey.placeholder = 'Вставь ключ sk-…';
   elStatus.textContent = 'Ключ стёрт.';
   elStatus.className = 'cfg-status';
+  if (window.podskazchikRefresh) window.podskazchikRefresh();
 });
 
 dlg.querySelector('#cfgForm').addEventListener('submit', e => {
   e.preventDefault();
   const prev = loadConfig();
+  const grade = clampGrade(elGrade.value) || 7;
   const prov = providerName(elProv.value);
   const newKey = elKey.value.trim() || prev.apiKey;
   const model = elModel.value.trim();
@@ -277,8 +338,9 @@ dlg.querySelector('#cfgForm').addEventListener('submit', e => {
     return;
   }
 
-  saveConfig({ provider: prov, apiKey: newKey, model, apiBase, serverUrl });
+  saveConfig({ grade, provider: prov, apiKey: newKey, model, apiBase, serverUrl });
   dlg.close();
+  if (window.podskazchikRefresh) window.podskazchikRefresh();
 });
 
 // Транспорт запросов чата (вызывается из index.html).
@@ -350,8 +412,249 @@ window.podskazchikChat = async payload => {
   return fail(ERR.setup);
 };
 
-// 📄 Конвертация PDF → картинки страниц в браузере (замена Android PdfRenderer на PDF.js),
-// чтобы PDF работали с любой моделью, понимающей фото (включая DeepSeek).
+// 🎤 Голосовой ввод для iOS / Safari / PWA:
+// 1) При подключении через routerai использует запись звука (MediaRecorder) + /audio/transcriptions,
+//    что стабильно работает даже в иконке на экране «Домой» на iPhone (где iOS блокирует Web Speech API).
+// 2) В остальных случаях использует Web Speech API с живым текстом и кнопкой ⏹ Стоп,
+//    а если iOS блокирует его в режиме «На экран Домой» — объясняет, как нажать 🎤 на клавиатуре iPhone.
+let webSpeechBlocked = false;
+
+function canUseRouterAiStt(cfg) {
+  return activeMode(cfg) === 'direct' &&
+    cfg.provider === 'routerai' &&
+    Boolean(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.MediaRecorder);
+}
+
+async function transcribeWithRouterAi(blob, ext, cfg) {
+  const base = (cfg.apiBase || PROVIDERS.routerai.base).replace(/\/$/, '');
+  const models = ['openai/gpt-4o-mini-transcribe', 'openai/whisper-1'];
+  let lastErr = 'Не получилось распознать речь.';
+
+  for (const sttModel of models) {
+    const fd = new FormData();
+    fd.append('file', blob, 'voice.' + ext);
+    fd.append('model', sttModel);
+    fd.append('language', 'ru');
+
+    let res;
+    try {
+      res = await fetch(base + '/audio/transcriptions', {
+        method: 'POST',
+        headers: { authorization: 'Bearer ' + cfg.apiKey },
+        body: fd,
+        signal: AbortSignal.timeout(45000)
+      });
+    } catch (e) {
+      throw new Error(ERR.offline);
+    }
+
+    if (res.status === 401 || res.status === 403) throw new Error(ERR.key('routerai'));
+    if (res.status === 402) throw new Error(ERR.money('routerai'));
+    if (res.ok) {
+      const ct = res.headers.get('content-type') || '';
+      if (ct.includes('application/json')) {
+        const d = await res.json().catch(() => ({}));
+        return String(d.text || '').trim();
+      }
+      return String(await res.text()).trim();
+    }
+  }
+  throw new Error(lastErr);
+}
+
+function startMediaRecorderVoice(cfg, h) {
+  let recorder = null;
+  let stream = null;
+  let cancelled = false;
+  let autoTimer = null;
+  const chunks = [];
+
+  const cleanup = () => {
+    if (autoTimer) { clearTimeout(autoTimer); autoTimer = null; }
+    if (stream) {
+      stream.getTracks().forEach(t => t.stop());
+      stream = null;
+    }
+  };
+
+  navigator.mediaDevices.getUserMedia({ audio: true })
+    .then(s => {
+      if (cancelled) {
+        s.getTracks().forEach(t => t.stop());
+        return;
+      }
+      stream = s;
+      let mime = '';
+      if (typeof MediaRecorder.isTypeSupported === 'function') {
+        for (const cand of ['audio/mp4', 'audio/webm;codecs=opus', 'audio/webm', 'audio/ogg']) {
+          if (MediaRecorder.isTypeSupported(cand)) { mime = cand; break; }
+        }
+      }
+      recorder = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream);
+      const actualMime = (recorder.mimeType || mime || '').toLowerCase();
+      const ext = actualMime.includes('mp4') || actualMime.includes('aac') || actualMime.includes('m4a')
+        ? 'm4a'
+        : actualMime.includes('ogg') ? 'ogg' : 'webm';
+
+      recorder.ondataavailable = e => {
+        if (e.data && e.data.size > 0) chunks.push(e.data);
+      };
+
+      recorder.onerror = () => {
+        cleanup();
+        h.onError('Не удалось записать звук с микрофона.', false);
+      };
+
+      recorder.onstop = async () => {
+        cleanup();
+        if (!chunks.length) {
+          h.onEnd();
+          return;
+        }
+        const blob = new Blob(chunks, { type: actualMime || 'audio/mp4' });
+        if (blob.size < 300) {
+          h.onError('Запись слишком короткая. Попробуй ещё раз.', false);
+          return;
+        }
+        h.onTranscribing();
+        try {
+          const text = await transcribeWithRouterAi(blob, ext, cfg);
+          if (text) h.onFinal(text);
+          else h.onError('Речь не услышана. Попробуй сказать чуть громче.', false);
+        } catch (err) {
+          h.onError((err && err.message) || 'Не получилось распознать речь.', false);
+        }
+      };
+
+      recorder.start();
+      h.onStart('🎤 Говори… Нажми ⏹, когда закончишь.');
+      autoTimer = setTimeout(() => {
+        if (recorder && recorder.state === 'recording') recorder.stop();
+      }, 60000);
+    })
+    .catch(() => {
+      cleanup();
+      h.onError('Нет доступа к микрофону. Разреши микрофон в настройках Safari / iPhone.', false);
+    });
+
+  return () => {
+    cancelled = true;
+    if (recorder && recorder.state === 'recording') {
+      recorder.stop();
+    } else {
+      cleanup();
+      h.onEnd();
+    }
+  };
+}
+
+function startWebSpeechVoice(R, cfg, h) {
+  const r = new R();
+  r.lang = 'ru-RU';
+  r.interimResults = true;
+  r.maxAlternatives = 1;
+
+  let finalTranscript = '';
+  let latestInterim = '';
+  let finished = false;
+
+  r.onresult = e => {
+    let interim = '';
+    for (let i = e.resultIndex; i < e.results.length; i++) {
+      const part = e.results[i][0].transcript;
+      if (e.results[i].isFinal) finalTranscript += (finalTranscript ? ' ' : '') + part.trim();
+      else interim += part;
+    }
+    latestInterim = interim.trim();
+    const combined = [finalTranscript, latestInterim].filter(Boolean).join(' ').trim();
+    if (combined) h.onInterim(combined);
+  };
+
+  r.onerror = e => {
+    if (finished) return;
+    finished = true;
+    const code = (e && e.error) || '';
+    if (code === 'aborted') {
+      const text = [finalTranscript, latestInterim].filter(Boolean).join(' ').trim();
+      if (text) h.onFinal(text);
+      else h.onEnd();
+      return;
+    }
+    if (code === 'service-not-allowed') {
+      webSpeechBlocked = true;
+      if (window.podskazchikRefresh) window.podskazchikRefresh();
+      h.onError('На экране «Домой» iOS отключает веб-микрофон. Нажми значок 🎤 справа внизу на самой клавиатуре iPhone (или используй routerai).', true);
+      return;
+    }
+    if (code === 'not-allowed') {
+      h.onError('Доступ к микрофону запрещён. Разреши микрофон в настройках iPhone или нажми 🎤 на клавиатуре.', true);
+      return;
+    }
+    if (code === 'no-speech') {
+      h.onError('Речь не услышана. Попробуй ещё раз.', false);
+      return;
+    }
+    if (code === 'network') {
+      h.onError('Сервис распознавания речи недоступен по сети. Нажми значок 🎤 справа внизу на клавиатуре iPhone.', true);
+      return;
+    }
+    h.onError('Не получилось распознать речь. Попробуй значок 🎤 справа внизу на клавиатуре iPhone.', true);
+  };
+
+  r.onend = () => {
+    if (finished) return;
+    finished = true;
+    const text = [finalTranscript, latestInterim].filter(Boolean).join(' ').trim();
+    if (text) h.onFinal(text);
+    else h.onEnd();
+  };
+
+  try {
+    r.start();
+    h.onStart('🎤 Говори… Нажми ⏹, когда закончишь.');
+  } catch (err) {
+    finished = true;
+    h.onError('Не удалось запустить микрофон. Нажми значок 🎤 на клавиатуре iPhone.', true);
+  }
+
+  return () => {
+    try { r.stop(); } catch (e) { h.onEnd(); }
+  };
+}
+
+window.podskazchikVoice = {
+  available() {
+    const cfg = loadConfig();
+    if (canUseRouterAiStt(cfg)) return true;
+    const R = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!R || webSpeechBlocked) return false;
+    return true;
+  },
+  start(handlers) {
+    const cfg = loadConfig();
+    if (activeMode(cfg) === 'none') {
+      openSettings('Сначала настрой API-ключ для работы Подсказчика.');
+      setTimeout(() => handlers.onEnd(), 0);
+      return null;
+    }
+    // Если подключён routerai — на iOS (и особенно в PWA на экране «Домой») MediaRecorder + Whisper/Transcribe
+    // работает надёжно без ограничения Apple на Web Speech API.
+    const R = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (canUseRouterAiStt(cfg) && (isIOS || webSpeechBlocked || !R)) {
+      return startMediaRecorderVoice(cfg, handlers);
+    }
+    if (R && !webSpeechBlocked) {
+      return startWebSpeechVoice(R, cfg, handlers);
+    }
+    if (canUseRouterAiStt(cfg)) {
+      return startMediaRecorderVoice(cfg, handlers);
+    }
+    handlers.onError('Нажми на поле ввода и используй значок 🎤 справа внизу на клавиатуре iPhone.', true);
+    return null;
+  }
+};
+
+// 📄 Конвертация PDF → картинки страниц в браузере (замена Android PdfRenderer на PDF.js).
 const PDFJS_SOURCES = [
   {
     lib: 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.8.69/build/pdf.min.mjs',
@@ -420,37 +723,51 @@ window.podskazchikPdfPages = async (base64, maxPages) => {
   }
 };
 
-// Добавляем кнопку настроек ⚙ в шапку рядом с «＋» (точно как в Android-приложении).
+// Добавляем кнопку настроек ⚙ в шапку рядом с «＋».
 const gear = document.createElement('button');
 gear.className = 'ghost';
 gear.textContent = '⚙';
-gear.title = 'Подключение';
-gear.setAttribute('aria-label', 'Подключение');
+gear.title = 'Настройки';
+gear.setAttribute('aria-label', 'Настройки');
 gear.addEventListener('click', () => openSettings());
 const hdr = document.querySelector('header');
 if (hdr) hdr.appendChild(gear);
 
-// Регистрируем Service Worker для быстрого открытия с экрана «Домой» на iPhone.
-if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
-  navigator.serviceWorker.register('./sw.js').catch(() => {});
+if (window.podskazchikRefresh) window.podskazchikRefresh();
+
+// Если ключ уже был настроен, а класс ещё ни разу не выбирался — спрашиваем класс 1 раз.
+(function askGradeOnceIfNeeded() {
+  const cfg = loadConfig();
+  if (activeMode(cfg) !== 'none' && !cfg.grade) {
+    gradeDlg.showModal();
+  }
+})();
+
+// Отключаем ранее зарегистрированный Service Worker: в iOS Home Screen Web App
+// перехватчик fetch в sw.js часто зависает при холодном запуске, вызывая белый экран.
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.getRegistrations()
+    .then(regs => regs.forEach(r => r.unregister()))
+    .catch(() => {});
 }
 
-// Если запущено через домашний сервер на ПК и на телефоне ключ ещё не введён —
-// подхватываем настройки, подготовленные на компьютере (на внешнем хостинге 404 просто игнорируется).
+// Автоподхват настроек с домашнего ПК при локальной проверке по Wi-Fi.
 if (location.protocol === 'http:' && activeMode(loadConfig()) === 'none') {
   fetch('/__local_cfg', { cache: 'no-store' })
     .then(r => (r.ok ? r.json() : null))
     .then(d => {
       if (d && (d.apiKey || d.serverUrl)) {
+        const cur = loadConfig();
         saveConfig({
+          grade: clampGrade(d.grade) || cur.grade,
           provider: providerName(d.provider),
           apiKey: String(d.apiKey || '').trim(),
           model: String(d.model || '').trim(),
           apiBase: String(d.apiBase || '').trim(),
           serverUrl: String(d.serverUrl || '').trim()
         });
+        if (window.podskazchikRefresh) window.podskazchikRefresh();
       }
     })
     .catch(() => {});
 }
-

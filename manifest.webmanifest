@@ -3,7 +3,7 @@
   "short_name": "Подсказчик",
   "description": "Школьный помощник-наставник по шагам",
   "lang": "ru",
-  "start_url": "./index.html",
+  "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait",

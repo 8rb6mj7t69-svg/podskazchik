@@ -72,15 +72,13 @@ textarea::placeholder{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .att img{max-width:140px;max-height:140px;border-radius:8px;display:block}
 .att span{font-size:14px;opacity:.9}
 #send.mic{font-size:20px;padding:0 12px}
+#send.rec{background:var(--pen);color:#fff;font-size:18px;padding:0 14px}
 #send{min-height:44px;min-width:44px;border:0;border-radius:12px;background:var(--accent);color:var(--on-accent);font-weight:600;padding:0 16px;cursor:pointer}
 #send:disabled{opacity:.45}
 :focus-visible{outline:3px solid var(--accent);outline-offset:2px}
 @media (max-width:480px){
-  header{flex-wrap:wrap;gap:8px;padding:8px 12px}
+  header{gap:8px;padding:8px 12px}
   h1{font-size:22px}
-  header select{order:2;min-width:0}
-  #subj{flex:1 1 60%}
-  #grade{flex:1 1 30%}
 }
 /* Клавиатура открыта на телефоне: шапка уступает место переписке. */
 @media (max-height:480px){.app:has(#box:focus) header{display:none}}
@@ -100,12 +98,6 @@ textarea::placeholder{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 <div class="app">
   <header>
     <h1>Подсказчик</h1>
-    <select id="subj" aria-label="Предмет">
-      <option>Математика</option><option>Физика</option><option>Химия</option>
-      <option>Русский язык</option><option>Литература</option><option>Биология</option><option>История</option>
-      <option>Английский язык</option><option>Информатика</option><option>Другой предмет</option>
-    </select>
-    <select id="grade" aria-label="Класс"></select>
     <button class="ghost" id="histBtn" title="История" aria-label="История">🕘</button>
     <button class="ghost" id="reset" title="Новое задание" aria-label="Новое задание">＋</button>
   </header>
@@ -138,11 +130,10 @@ textarea::placeholder{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   var chatId=0,dictated=false; // запись в истории; есть ли в поле надиктованный текст
   var pending=[],loading=0; // вложения к следующему сообщению и сколько файлов ещё готовится
   var MAX_FILES=4,MAX_FILES_TOTAL=8,IMG_SIDE=1600,MAX_PDF=5*1024*1024,MAX_TEXT=30000;
+  var recStop=null,transcribing=false;
 
-  var g=$('#grade');
-  for(var i=1;i<=11;i++){var o=document.createElement('option');o.value=i;o.textContent=i+' класс';if(i===7)o.selected=true;g.appendChild(o)}
-
-  function toast(t){toastEl.textContent=t;toastEl.style.display='block';clearTimeout(tt);tt=setTimeout(function(){toastEl.style.display='none'},3500)}
+  function curGrade(){return (window.podskazchikGrade&&window.podskazchikGrade())||7}
+  function toast(t,ms){toastEl.textContent=t;toastEl.style.display='block';clearTimeout(tt);tt=setTimeout(function(){toastEl.style.display='none'},ms||3800)}
   function scroll(){chat.scrollTop=chat.scrollHeight}
   function bubble(cls,text,files){
     var d=document.createElement('div');d.className='b '+cls;d.textContent=text;
@@ -159,32 +150,39 @@ textarea::placeholder{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 
   function hello(){
     var d=document.createElement('div');d.className='b bot hello';
-    d.innerHTML='<b>Привет! Давай разберёмся вместе.</b>Выбери предмет и класс, пришли задание — и я буду подсказывать шаг за шагом. Ответ я не назову: решение должно получиться у тебя.<br>Задание можно сфотографировать 📎 или продиктовать 🎤.<br>Не пиши здесь имя, адрес и телефон.';
+    d.innerHTML='<b>Привет! Давай разберёмся вместе.</b>Пришли задание — и я буду подсказывать шаг за шагом. Ответ я не назову: решение должно получиться у тебя.<br>Задание можно сфотографировать 📎 или продиктовать 🎤.<br>Не пиши здесь имя, адрес и телефон.';
     chat.appendChild(d);
   }
 
-  // Голос: в приложении — системное распознавание Android, в браузере — Web Speech API, если есть.
-  function voiceFn(){
-    if(window.podskazchikVoice!==undefined)return window.podskazchikVoice||null;
-    var R=window.SpeechRecognition||window.webkitSpeechRecognition;
-    if(!R)return null;
-    return function(done){
-      var r=new R();r.lang='ru-RU';r.interimResults=false;r.maxAlternatives=1;
-      r.onresult=function(e){done(e.results[0][0].transcript)};
-      r.onerror=function(){toast('Не получилось распознать речь. Попробуй ещё раз.')};
-      r.start();toast('Говори…');
-    };
+  // Голос: контроллер из ios-bridge.js (MediaRecorder + STT или Web Speech API с кнопкой Стоп).
+  function hasVoice(){
+    if(window.podskazchikVoice&&typeof window.podskazchikVoice.available==='function')return window.podskazchikVoice.available();
+    return !!(window.SpeechRecognition||window.webkitSpeechRecognition);
   }
-  function micMode(){return !busy&&!loading&&!box.value.trim()&&!pending.length&&!!voiceFn()}
+  function micMode(){return !busy&&!loading&&!transcribing&&!recStop&&!box.value.trim()&&!pending.length&&hasVoice()}
 
   function setUI(){
-    var mic=micMode();
-    sendBtn.disabled=busy||loading>0;
-    sendBtn.textContent=mic?'🎤':'Отправить';
-    sendBtn.classList.toggle('mic',mic);
-    sendBtn.setAttribute('aria-label',mic?'Сказать голосом':'Отправить');
-    attachBtn.disabled=busy;
-    var cs=chips.querySelectorAll('.chip');for(var i=0;i<cs.length;i++)cs[i].disabled=busy||loading>0;
+    if(recStop){
+      sendBtn.disabled=false;
+      sendBtn.textContent='⏹';
+      sendBtn.classList.add('rec');
+      sendBtn.classList.remove('mic');
+      sendBtn.setAttribute('aria-label','Остановить запись');
+    }else if(transcribing){
+      sendBtn.disabled=true;
+      sendBtn.textContent='…';
+      sendBtn.classList.remove('rec','mic');
+      sendBtn.setAttribute('aria-label','Распознаю речь');
+    }else{
+      var mic=micMode();
+      sendBtn.disabled=busy||loading>0;
+      sendBtn.textContent=mic?'🎤':'Отправить';
+      sendBtn.classList.remove('rec');
+      sendBtn.classList.toggle('mic',mic);
+      sendBtn.setAttribute('aria-label',mic?'Сказать голосом':'Отправить');
+    }
+    attachBtn.disabled=busy||!!recStop||transcribing;
+    var cs=chips.querySelectorAll('.chip');for(var i=0;i<cs.length;i++)cs[i].disabled=busy||loading>0||!!recStop||transcribing;
     chips.hidden=msgs.length===0&&!busy;
     box.placeholder=msgs.length?'Твоя мысль, шаг или решение…':'Напиши или вставь задание…';
     renderTray();
@@ -296,7 +294,7 @@ textarea::placeholder{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   }
   function saveChat(){
     if(!chatId)chatId=Date.now();
-    var m=msgs[0],meta={id:chatId,title:(m.label||m.content).slice(0,120),subject:$('#subj').value,grade:+g.value};
+    var m=msgs[0],meta={id:chatId,title:(m.label||m.content).slice(0,120),grade:curGrade()};
     db('readwrite',function(t){
       t.objectStore('meta').put(meta);
       return t.objectStore('chats').put({id:chatId,hints:hints,msgs:msgs});
@@ -305,7 +303,7 @@ textarea::placeholder{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   async function openChat(meta){
     var c=await db('readonly',function(t){return t.objectStore('chats').get(meta.id)});
     fresh();chat.textContent='';
-    chatId=meta.id;hints=c.hints;msgs=c.msgs;$('#subj').value=meta.subject;g.value=meta.grade;
+    chatId=meta.id;hints=c.hints;msgs=c.msgs;
     msgs.forEach(function(m){bubble(m.role==='user'?'me':'bot',m.label!=null?m.label:m.content,m.files)});
     hist.close();setUI();scroll();
   }
@@ -322,7 +320,7 @@ textarea::placeholder{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
       var title=document.createElement('span'),info=document.createElement('small');
       row.className='hrow';o.className='hopen';x.className='ghost hdel';
       title.textContent=m.title;
-      info.textContent=m.subject+', '+m.grade+' класс · '+new Date(m.id).toLocaleString('ru-RU',{day:'numeric',month:'long',hour:'2-digit',minute:'2-digit'});
+      info.textContent=(m.subject?m.subject+', ':'')+(m.grade||7)+' класс · '+new Date(m.id).toLocaleString('ru-RU',{day:'numeric',month:'long',hour:'2-digit',minute:'2-digit'});
       o.appendChild(title);o.appendChild(info);
       o.addEventListener('click',function(){openChat(m).catch(histFail)});
       x.textContent='✕';x.setAttribute('aria-label','Удалить из истории');
@@ -352,7 +350,7 @@ textarea::placeholder{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
     var bot=bubble('bot typing','Думаю…');
     ctrl=new AbortController();
     try{
-      var payload={subject:$('#subj').value,grade:+g.value,messages:msgs};
+      var payload={grade:curGrade(),messages:msgs};
       var r=window.podskazchikChat?await window.podskazchikChat(payload):await webChat(payload,ctrl.signal);
       if(my!==epoch)return; // пока ждали ответ, начали новое задание
       if(!r.ok)throw {message:r.data&&r.data.error};
@@ -379,19 +377,40 @@ textarea::placeholder{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
     ask(t||'Вот моё задание во вложении. Помоги мне разобраться.',t,t,files,v);
   }
 
-  function voice(){
-    var fn=voiceFn();if(!fn)return;
-    fn(function(text){
-      text=String(text||'').trim();if(!text)return;
-      var cur=box.value.trim();
-      box.value=cur?cur+' '+text:text.charAt(0).toUpperCase()+text.slice(1);
-      dictated=true;box.dispatchEvent(new Event('input'));box.focus();
-    });
+  function applyVoiceText(baseText,spoken,isFinal){
+    spoken=String(spoken||'').trim();
+    if(!spoken){box.value=baseText;grow();return}
+    var formatted=baseText?baseText+' '+spoken:spoken.charAt(0).toUpperCase()+spoken.slice(1);
+    box.value=formatted;
+    dictated=true;
+    grow();
+    if(isFinal)box.focus();
   }
 
-  sendBtn.addEventListener('click',function(){if(micMode())voice();else submit()});
+  function voice(){
+    if(!window.podskazchikVoice||typeof window.podskazchikVoice.start!=='function')return;
+    var baseText=box.value.trim();
+    recStop=window.podskazchikVoice.start({
+      onStart:function(msg){toast(msg||'🎤 Говори… Нажми ⏹, когда закончишь.',5000);setUI()},
+      onInterim:function(text){applyVoiceText(baseText,text,false)},
+      onTranscribing:function(){recStop=null;transcribing=true;toast('Распознаю речь…',10000);setUI()},
+      onFinal:function(text){recStop=null;transcribing=false;toastEl.style.display='none';applyVoiceText(baseText,text,true);setUI()},
+      onError:function(msg,focusBox){recStop=null;transcribing=false;setUI();if(msg)toast(msg,6500);if(focusBox)box.focus()},
+      onEnd:function(){recStop=null;transcribing=false;setUI()}
+    });
+    setUI();
+  }
+
+  sendBtn.addEventListener('click',function(){
+    if(recStop){var s=recStop;recStop=null;setUI();s();return}
+    if(micMode())voice();else submit();
+  });
   box.addEventListener('keydown',function(e){if((e.ctrlKey||e.metaKey)&&e.key==='Enter')submit()});
-  box.addEventListener('input',function(){if(!box.value.trim())dictated=false;grow();setUI()});
+  box.addEventListener('input',function(e){
+    if(e&&e.inputType==='insertDictationResult')dictated=true;
+    if(!box.value.trim())dictated=false;
+    grow();setUI();
+  });
 
   chips.addEventListener('click',function(e){
     var b=e.target.closest('.chip');if(!b||busy)return;
