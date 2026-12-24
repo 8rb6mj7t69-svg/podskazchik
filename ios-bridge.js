@@ -640,7 +640,7 @@ window.podskazchikVoice = {
     // Если подключён routerai — на iOS (и особенно в PWA на экране «Домой») MediaRecorder + Whisper/Transcribe
     // работает надёжно без ограничения Apple на Web Speech API.
     const R = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (canUseRouterAiStt(cfg) && (isIOS || webSpeechBlocked || !R)) {
+    if (canUseRouterAiStt(cfg) && (isStandalone() || webSpeechBlocked || !R)) {
       return startMediaRecorderVoice(cfg, handlers);
     }
     if (R && !webSpeechBlocked) {
